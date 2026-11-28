@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>{{.Path}}</title>
+    <style>
+        body { 
+			background-color: #1c1c1c;
+			color: #ededed;
+			font-family: monospace; 
+			font-size: larger; 
+			margin: 1em;
+		}
+
+		div.container {
+			width: fit-content;
+			user-select: none;
+		}
+
+		div.path {
+			width: fit-content;
+			padding: 0 10px; 
+			margin: 0 20px 0 10px;
+			transform: translate(0, 50%); 
+			background-color: #1c1c1c; 
+		}
+
+		div.entries {
+			width: fit-content; 
+			padding: 0 10px; 
+			margin: 0 10px 0 auto; 
+			transform: translate(0, -50%);
+			background-color: #1c1c1c; 
+		}
+
+		div.outer { border: solid 2px #ededed }
+
+        div.main {
+			width: 100%;
+			display: grid;
+			grid-template-columns: repeat(2, max-content) minmax(max-content, 1fr);
+			gap: 0 20px;
+			padding: 15px 0;
+		}
+		
+		div.main > * {
+			width: 100%;
+			display: grid;
+			grid-template-columns: subgrid;
+			grid-column: 1/4;
+			padding: 0 20px;
+		}
+
+		div.main > a { color: #ededed; text-decoration: none }
+		div.main > a > :nth-child(2) { font-weight: bold; text-align: right }
+
+		div.main > a:not(.dir) > :first-child { color: #e8f2ff }
+		div.main > a.dir > :first-child { color: #bedbff }
+
+		div.main > a:hover { background-color: #80b9ff }
+		div.main > a:hover > :first-child { color: #ffffff }
+    </style>
+</head>
+<body>
+	<div class="container">
+		<div class="path">
+			{{.Path}}
+		</div>
+		<div class="outer">
+			<div class="main">
+				{{if ne .Path "/"}}
+				<a href="../">..</a>
+				{{end}}
+				{{range .Entries}}
+				<a href="{{.Name}}{{if .Mode.Dir }}/{{end}}" {{if .Mode.Dir}}class="dir"{{end}}>
+					<span>{{if .Mode.Dir }}/{{else if .Mode.Link}}↳{{end}}{{.Name}}</span>
+					<span>{{if not (.Mode.Dir) }}{{.Size}}{{end}}</span>
+					<span>{{.MTime}}</span>
+				</a>
+				{{end}}
+			</div>
+		</div>
+		<div class="entries">
+			{{.Len}} entries
+		</div>
+	</div>
+</body>
+</html>
