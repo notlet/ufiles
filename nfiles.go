@@ -11,9 +11,11 @@ import (
 	"io/fs"
 	"log"
 	"math"
+	"mime"
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -30,6 +32,7 @@ var rootfs http.Dir
 
 type Browser struct {
 	Path    string
+	Error   string
 	Entries []Entry
 	Len     int
 }
@@ -44,6 +47,68 @@ type Entry struct {
 type EntryMode struct {
 	Dir  bool `json:"d"`
 	Link bool `json:"l"`
+}
+
+func either(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+
+	return ""
+}
+
+func displayName(e Entry) string {
+	if e.Mode.Dir {
+		return "/" + e.Name
+	}
+	return e.Name
+}
+
+func displaySize(e Entry) string {
+	if !e.Mode.Dir {
+		return e.Size
+	}
+
+	return ""
+}
+
+func formatEntryTable(entries []Entry) []string {
+	widthName := 0
+	widthSize := 0
+	widthTime := 0
+
+	for _, e := range entries {
+		name := displayName(e)
+
+		if len(name) > widthName {
+			widthName = len(name)
+		}
+		if len(e.Size) > widthSize {
+			widthSize = len(e.Size)
+		}
+		if len(e.MTime) > widthTime {
+			widthTime = len(e.MTime)
+		}
+	}
+
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = fmt.Sprintf(
+			"%s  %s  %s",
+			rPad(displayName(e), widthName, " "),
+			rPad(displaySize(e), widthSize, " "),
+			rPad(e.MTime, widthTime, " "),
+		)
+	}
+
+	return out
+}
+
+func rPad(s string, l int, ch string) string {
+	out := (s + strings.Repeat(ch, l))
+	return out[:l]
 }
 
 func byteSize(b int64) string {
@@ -62,11 +127,11 @@ func byteSize(b int64) string {
 func getMode(f fs.FileInfo) EntryMode {
 	return EntryMode{
 		Dir:  f.Mode().IsDir(),
-		Link: !f.Mode().IsRegular(),
+		Link: f.Mode()&fs.ModeSymlink != 0,
 	}
 }
 
-func Serve(w http.ResponseWriter, r *http.Request) {
+func serve(w http.ResponseWriter, r *http.Request) {
 	upath := r.URL.Path
 	if !strings.HasPrefix(upath, "/") {
 		upath = "/" + upath
@@ -75,13 +140,27 @@ func Serve(w http.ResponseWriter, r *http.Request) {
 	isHTML := strings.Contains(r.Header.Get("Accept"), "text/html")
 	isJSON := strings.Contains(r.Header.Get("Accept"), "application/json")
 
+	e := func(message string, code int) {
+		if isHTML {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(code)
+
+			browserTemplate.Execute(w, Browser{
+				Path:  upath,
+				Error: message,
+			})
+		} else {
+			http.Error(w, message, code)
+		}
+	}
+
 	f, err := rootfs.Open(upath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			http.Error(w, "path does not exist", http.StatusNotFound)
+			e("path does not exist", http.StatusNotFound)
 			return
 		} else {
-			http.Error(w, "forbidden", http.StatusForbidden)
+			e("forbidden", http.StatusForbidden)
 			return
 		}
 	}
@@ -89,14 +168,14 @@ func Serve(w http.ResponseWriter, r *http.Request) {
 
 	s, err := f.Stat()
 	if err != nil {
-		http.Error(w, "error reading location", http.StatusInternalServerError)
+		e("error reading location", http.StatusInternalServerError)
 		return
 	}
 
 	if s.IsDir() {
 		fsentries, err := f.Readdir(-1)
 		if err != nil {
-			http.Error(w, "error reading directory", http.StatusInternalServerError)
+			e("error reading directory", http.StatusInternalServerError)
 		}
 
 		sort.Slice(fsentries, func(a, b int) bool {
@@ -112,37 +191,102 @@ func Serve(w http.ResponseWriter, r *http.Request) {
 
 		entries := make([]Entry, len(fsentries))
 		for i, e := range fsentries {
+			s := func() fs.FileInfo {
+				if e.Mode()&fs.ModeSymlink != 0 {
+					ePath := path.Join(upath, e.Name())
+					child, err := rootfs.Open(ePath)
+					if err != nil {
+						return e
+					}
+
+					stat, err := child.Stat()
+					if err != nil {
+						return e
+					}
+
+					child.Close()
+
+					return stat
+				}
+
+				return e
+			}()
+
 			entries[i] = Entry{
-				Name:  e.Name(),
-				Size:  byteSize(e.Size()),
-				Mode:  getMode(e),
-				MTime: e.ModTime().Format("02/01/2006 15:04:05"),
+				Name:  s.Name(),
+				Size:  byteSize(s.Size()),
+				Mode:  getMode(s),
+				MTime: s.ModTime().Format("02/01/2006 15:04:05"),
 			}
 		}
 
 		if isHTML {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+
 			browserTemplate.Execute(w, Browser{
 				Path:    upath,
 				Entries: entries,
 				Len:     len(entries),
 			})
+
+			return
 		} else if isJSON {
 			out, err := json.Marshal(entries)
 			if err != nil {
-				http.Error(w, "failed marshalling json", http.StatusInternalServerError)
+				e("failed marshalling json", http.StatusInternalServerError)
 			}
 
 			w.Header().Set("Content-Type", "application/json")
 			w.Write(out)
+
 			return
+		} else {
+			out := make([]string, len(entries)+2)
+
+			var width int
+			if len(entries) > 0 {
+				entryTable := formatEntryTable(entries)
+				for i, e := range entryTable {
+					out[i+1] = fmt.Sprintf("┃ %s ┃", e)
+				}
+
+				width = len([]rune(out[1]))
+			} else {
+				width = len([]rune(upath)) + 5
+			}
+
+			header := fmt.Sprintf("┏━ %s ", upath)
+			fill := width - len([]rune(header)) - 1
+
+			if fill > 0 {
+				header += strings.Repeat("━", fill) + "┓"
+			} else if fill == 0 {
+				header += "┓"
+			}
+
+			out[0] = header
+
+			count := fmt.Sprintf("%d entries", len(entries))
+			out[len(entries)+1] = fmt.Sprintf("┗%s %s ━┛", strings.Repeat("━", width-len(count)-5), count)
+
+			for _, l := range out {
+				fmt.Fprintln(w, l)
+			}
+
 		}
+	} else {
+		serveFile(w, r, f, s)
 	}
 
-	if isHTML {
-		browserTemplate.Execute(w, "test")
-	} else {
-		fmt.Fprintf(w, "the path is %s, accepts html: %v", upath, isHTML)
-	}
+	//fmt.Fprintf(w, "the path is %s, accepts html: %v", upath, isHTML)
+}
+
+func serveFile(w http.ResponseWriter, r *http.Request, f http.File, s os.FileInfo) {
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", s.Name()))
+	w.Header().Set("Last-Modified", s.ModTime().UTC().Format(http.TimeFormat))
+	w.Header().Set("Content-Type", either(mime.TypeByExtension(filepath.Ext(s.Name())), "application/octet-stream"))
+
+	http.ServeContent(w, r, s.Name(), s.ModTime(), f)
 }
 
 func main() {
@@ -203,7 +347,8 @@ func main() {
 	rootfs = http.Dir(root)
 	log.Printf("serving %s", rootfs)
 
-	server := &http.Server{Addr: fmt.Sprintf("%s:%s", *addr, *port), Handler: http.HandlerFunc(Serve)}
+	server := &http.Server{Addr: fmt.Sprintf("%s:%s", *addr, *port), Handler: http.HandlerFunc(serve)}
+	log.Printf("started server at http://%s", server.Addr)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR2)
 	defer stop()

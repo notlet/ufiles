@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>{{.Path}}</title>
+    <title id="title">{{.Path}}</title>
     <style>
         body { 
 			background-color: #1c1c1c;
@@ -12,12 +12,12 @@
 			margin: 1em;
 		}
 
-		div.container {
+		div#container {
 			width: fit-content;
 			user-select: none;
 		}
 
-		div.path {
+		div#path {
 			width: fit-content;
 			padding: 0 10px; 
 			margin: 0 20px 0 10px;
@@ -25,7 +25,7 @@
 			background-color: #1c1c1c; 
 		}
 
-		div.entries {
+		div#entries {
 			width: fit-content; 
 			padding: 0 10px; 
 			margin: 0 10px 0 auto; 
@@ -33,9 +33,9 @@
 			background-color: #1c1c1c; 
 		}
 
-		div.outer { border: solid 2px #ededed }
+		div#outer { border: solid 2px #ededed }
 
-        div.main {
+        div#main {
 			width: 100%;
 			display: grid;
 			grid-template-columns: repeat(2, max-content) minmax(max-content, 1fr);
@@ -43,7 +43,7 @@
 			padding: 15px 0;
 		}
 		
-		div.main > * {
+		div#main > * {
 			width: 100%;
 			display: grid;
 			grid-template-columns: subgrid;
@@ -51,38 +51,141 @@
 			padding: 0 20px;
 		}
 
-		div.main > a { color: #ededed; text-decoration: none }
-		div.main > a > :nth-child(2) { font-weight: bold; text-align: right }
+		div#main > a { color: #ededed; text-decoration: none }
+		div#main > a > :nth-child(2) { font-weight: bold; text-align: right }
 
-		div.main > a:not(.dir) > :first-child { color: #e8f2ff }
-		div.main > a.dir > :first-child { color: #bedbff }
+		div#main > a:not(.dir) > :first-child { color: #e8f2ff }
+		div#main > a.dir > :first-child { color: #bedbff }
+		div#main > a.link > :first-child { font-style: italic; }
 
-		div.main > a:hover { background-color: #80b9ff }
-		div.main > a:hover > :first-child { color: #ffffff }
+		div#main > a:hover { background-color: #80b9ff }
+		div#main > a:hover > :first-child { color: #ffffff }
+
+		div#main > .error {
+			color: #ff2929;
+			padding: 0 30px;
+			width: auto;
+			text-align: center;
+			display: block;
+		}
     </style>
+	<script>
+		// hi
+
+		let cache = {}
+
+		const cacheLoad = () => {
+			try {
+				const loaded = JSON.parse(sessionStorage.getItem("pathcache"))
+				if (!loaded || Object.keys(loaded).length === 0) return
+
+				cache = loaded
+			} catch (_) { }
+		}
+
+		const cacheSave = () => sessionStorage.setItem("pathcache", JSON.stringify(cache))
+
+		const cachePath = async (path) => {
+			if (cache[path]) return;
+
+			try {
+				const check = await fetch(path, {
+					method: "HEAD",
+					headers: {
+						Accept: "text/html"
+					}
+				});
+				
+				if (check.status == 200 && check.headers.has("Content-Disposition")) {
+					cache[path] = true
+					return 
+				}
+
+				const req = await fetch(path, {
+					method: "GET",
+					headers: {
+						Accept: "text/html"
+					}
+				})
+
+				const data = await req.text()
+				const DOM = new DOMParser().parseFromString(data, "text/html")
+
+				cache[path] = DOM.body.innerHTML
+
+				cacheSave()
+			} catch (e) {
+				console.error("failed fetching path", path, "error:", e)
+			}
+		}
+
+		const hoverListener = e => cachePath(new URL(e.currentTarget.href).pathname)
+
+		window.addEventListener("load", () => {
+			cacheLoad()
+
+			if (!cache[window.location.pathname] || cache[window.location.pathname] !== document.body.innerHTML) { 
+				cache[window.location.pathname] = document.body.innerHTML 
+				cacheSave() 
+			}
+
+			document.querySelectorAll("div#main > a").forEach(a => a.addEventListener("mouseenter", hoverListener))
+		})
+
+		navigation.addEventListener("navigate", e => {
+			if (
+				!e.canIntercept || 
+				e.downloadRequest ||
+				e.hashChange || 
+				e.formData
+			) return
+
+			const dest = new URL(e.destination.url).pathname
+		
+			if (cache[dest] === true) return
+
+			e.intercept({
+				async handler() {
+					if (!cache[dest]) await cachePath(dest)
+
+					if (typeof cache[dest] === "string") {
+						document.body.innerHTML = cache[dest]
+						document.querySelectorAll("div#main > a").forEach(a => a.addEventListener("mouseenter", hoverListener))
+						document.getElementById("title").innerText = dest
+					}
+				}
+			})
+		})
+	</script>
 </head>
 <body>
-	<div class="container">
-		<div class="path">
+	<div id="container">
+		<div id="path">
 			{{.Path}}
 		</div>
-		<div class="outer">
-			<div class="main">
+		<div id="outer">
+			<div id="main">
+				{{if .Error}}
+					<span class="error">{{.Error}}</span>
+				{{else}}
 				{{if ne .Path "/"}}
 				<a href="../">..</a>
 				{{end}}
 				{{range .Entries}}
-				<a href="{{.Name}}{{if .Mode.Dir }}/{{end}}" {{if .Mode.Dir}}class="dir"{{end}}>
+				<a href="{{.Name}}{{if .Mode.Dir }}/{{end}}" {{if .Mode.Dir}}class="dir"{{else}}download{{end}}>
 					<span>{{if .Mode.Dir }}/{{else if .Mode.Link}}↳{{end}}{{.Name}}</span>
 					<span>{{if not (.Mode.Dir) }}{{.Size}}{{end}}</span>
 					<span>{{.MTime}}</span>
 				</a>
 				{{end}}
+				{{end}}
 			</div>
 		</div>
-		<div class="entries">
+		{{if .Len}}
+		<div id="entries">
 			{{.Len}} entries
 		</div>
+		{{end}}
 	</div>
 </body>
 </html>
