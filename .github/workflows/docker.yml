@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+    paths:
+      - '**.go'
+      - '**.html'
+      - .github/workflows/docker.yml
+      - Dockerfile
   pull_request:
 
 jobs:
