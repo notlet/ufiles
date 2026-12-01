@@ -23,4 +23,3 @@ EXPOSE 3333
 USER 63333:63333
 
 ENTRYPOINT ["/ufiles"]
-CMD ["/files"]
