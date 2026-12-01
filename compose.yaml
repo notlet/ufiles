@@ -8,6 +8,7 @@ services:
     volumes:
       - ./test:/files
     environment:
+      - UFILES_ROOT=/files
       - UFILES_ADDRESS=0.0.0.0
       - UFILES_PORT=3333
       - UFILES_BROWSE=true

@@ -352,12 +352,12 @@ func main() {
 
 	flag.Parse()
 
-	if flag.NArg() != 1 {
+	if flag.NArg() != 1 && os.Getenv("UFILES_ROOT") == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
 
-	dir := flag.Arg(0)
+	dir := either(flag.Arg(0), os.Getenv("UFILES_ROOT"))
 	root, err := filepath.Abs(dir)
 	if err != nil {
 		log.Fatalf("invalid root path: %v", err)
