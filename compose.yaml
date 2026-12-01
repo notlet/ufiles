@@ -1,0 +1,15 @@
+services:
+  ufiles:
+    image: ghcr.io/notlet/ufiles:latest
+    container_name: ufiles
+    restart: unless-stopped
+    ports:
+      - 3333:3333
+    volumes:
+      - ./test:/files
+    environment:
+      - UFILES_ADDRESS=0.0.0.0
+      - UFILES_PORT=3333
+      - UFILES_BROWSE=true
+      - UFILES_TOPLEVEL=true
+      - UFILES_NOJS=false

@@ -40,7 +40,7 @@ var conf = struct {
 	NoJS     bool
 }{
 	Address:  "0.0.0.0",
-	Port:     "3000",
+	Port:     "3333",
 	Browse:   true,
 	TopLevel: true,
 	NoJS:     false,
@@ -67,7 +67,7 @@ type Entry struct {
 }
 
 type EntryMode struct {
-	Dir  bool `json:"d"`
+	Dir bool `json:"d"`
 }
 
 func either(values ...string) string {
@@ -155,7 +155,7 @@ func byteSize(b int64) string {
 
 func getMode(f fs.FileInfo) EntryMode {
 	return EntryMode{
-		Dir:  f.Mode().IsDir(),
+		Dir: f.Mode().IsDir(),
 	}
 }
 
@@ -342,7 +342,7 @@ func serveFile(w http.ResponseWriter, r *http.Request, f http.File, s os.FileInf
 
 func main() {
 	addrArg := flag.String("a", "0.0.0.0", "address to bind to")
-	portArg := flag.String("p", "3000", "port to run webserver on")
+	portArg := flag.String("p", "3333", "port to run webserver on")
 	tmplArg := flag.String("t", "", "use custom browser.html template")
 
 	flag.Usage = func() {

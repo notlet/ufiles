@@ -1,0 +1,38 @@
+name: docker
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: get commit hash
+        run: echo "commit_hash=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+        id: hash
+
+      - name: login to ghcr
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        id: login
+
+      - name: build and publish image
+        uses: docker/build-push-action@v6
+        with:
+            context: .
+            push: ${{ github.event_name != 'pull_request' }}
+            tags: ghcr.io/${{ github.repository }}:${{ steps.hash.outputs.commit_hash }}
+        id: docker
