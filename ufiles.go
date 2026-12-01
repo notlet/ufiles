@@ -341,8 +341,8 @@ func serveFile(w http.ResponseWriter, r *http.Request, f http.File, s os.FileInf
 }
 
 func main() {
-	addrArg := flag.String("a", "0.0.0.0", "address to bind to")
-	portArg := flag.String("p", "3333", "port to run webserver on")
+	addrArg := flag.String("a", "", "address to bind to")
+	portArg := flag.String("p", "", "port to run webserver on")
 	tmplArg := flag.String("t", "", "use custom browser.html template")
 
 	flag.Usage = func() {
