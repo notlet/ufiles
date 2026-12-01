@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html>
+{{if not .Conf.BodyOnly}}
 <head>
     <meta charset="utf-8">
     <title id="title">{{.Path}}</title>
@@ -56,7 +57,6 @@
 
 		div#main > a:not(.dir) > :first-child { color: #e8f2ff }
 		div#main > a.dir > :first-child { color: #bedbff }
-		div#main > a.link > :first-child { font-style: italic; }
 
 		div#main > a:hover { background-color: #80b9ff }
 		div#main > a:hover > :first-child { color: #ffffff }
@@ -69,9 +69,8 @@
 			display: block;
 		}
     </style>
+	{{if not .Conf.NoJS}}
 	<script>
-		// hi
-
 		let cache = {}
 
 		const cacheLoad = () => {
@@ -86,7 +85,7 @@
 		const cacheSave = () => sessionStorage.setItem("pathcache", JSON.stringify(cache))
 
 		const cachePath = async (path) => {
-			if (cache[path]) return;
+			if (cache[path]) return true;
 
 			try {
 				const check = await fetch(path, {
@@ -98,13 +97,13 @@
 				
 				if (check.status == 200 && check.headers.has("Content-Disposition")) {
 					cache[path] = true
-					return 
+					return true
 				}
 
 				const req = await fetch(path, {
 					method: "GET",
 					headers: {
-						Accept: "text/html"
+						Accept: "text/html; bodyOnly",
 					}
 				})
 
@@ -114,8 +113,11 @@
 				cache[path] = DOM.body.innerHTML
 
 				cacheSave()
+
+				return true
 			} catch (e) {
 				console.error("failed fetching path", path, "error:", e)
+				return false
 			}
 		}
 
@@ -146,18 +148,21 @@
 
 			e.intercept({
 				async handler() {
-					if (!cache[dest]) await cachePath(dest)
+					if (!cache[dest]) 
+						if (!(await cachePath(dest))) return window.location.assign(dest)
 
 					if (typeof cache[dest] === "string") {
 						document.body.innerHTML = cache[dest]
 						document.querySelectorAll("div#main > a").forEach(a => a.addEventListener("mouseenter", hoverListener))
 						document.getElementById("title").innerText = dest
-					}
+					} else window.location.assign(dest)
 				}
 			})
 		})
 	</script>
+	{{end}}
 </head>
+{{end}}
 <body>
 	<div id="container">
 		<div id="path">
@@ -172,8 +177,8 @@
 				<a href="../">..</a>
 				{{end}}
 				{{range .Entries}}
-				<a href="{{.Name}}{{if .Mode.Dir }}/{{end}}" {{if .Mode.Dir}}class="dir"{{else}}download{{end}}>
-					<span>{{if .Mode.Dir }}/{{else if .Mode.Link}}↳{{end}}{{.Name}}</span>
+				<a href="{{.Name}}{{if .Mode.Dir }}/{{end}}" {{if .Mode.Dir}}class="dir"{{end}}>
+					<span>{{if .Mode.Dir }}/{{end}}{{.Name}}</span>
 					<span>{{if not (.Mode.Dir) }}{{.Size}}{{end}}</span>
 					<span>{{.MTime}}</span>
 				</a>
